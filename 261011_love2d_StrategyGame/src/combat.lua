@@ -70,10 +70,10 @@ function Combat.input(attacker,defender,skill,random)
  if skill.rage then power=power+30*math.min(9,attacker.rageStacks or 0) end
  if skill.retaliation and attacker.attackers[defender] then power=power*2 end
  local types={defender.element}
- if defender.extraElement then types[2]=defender.extraElement end
+ if defender.secondaryElement then types[2]=defender.secondaryElement end
  return {
   attacker=attacker,defender=defender,category=skill.category,power=power,
-  attackType=skill.element,defenderTypes=types,
+  attackType=skill.element,defenderTypes=types,gemType=skill.effect~='heal' and attacker.extraElement or nil,
   attackerHeight=attacker.tile.height,defenderHeight=defender.tile.height,random=random,ignoreTerrain=skill.ignoreTerrain
  }
 end
