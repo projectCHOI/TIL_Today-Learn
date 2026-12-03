@@ -44,6 +44,10 @@ local function actionHighlights()
   colors[battle.warrior]=pulleyColor
   colors[landing]=pulleyColor
  end
+ if hover and not hover.kind and battle.moveMode then
+  local cost,_,path=battle:canMove(hover,false)
+  if cost and path then for _,t in ipairs(path) do colors[t]=cost<=battle.remaining and {.95,.6,.2} or {.55,.55,.55} end end
+ end
  if battle.moveMode then return colors end
  for _,edge in ipairs(map.edges) do
   if battle:canAttack(edge) then
@@ -59,10 +63,15 @@ local function actionHighlights()
 end
 local objectNames={tree='나무',rock='바위',grass='풀'}
 local function rebuild()
- map=W.new(nil,nil,true)
  local party=Flow:getParty()
- for _,character in ipairs(party) do bags[character.name]=bags[character.name] or {} end
- battle=Battle.new(map,party,bags)
+ if Flow.sandbox then
+  map=W.new(nil,nil,true)
+  for _,character in ipairs(party) do bags[character.name]=bags[character.name] or {} end
+  battle=Battle.new(map,party,bags)
+ else
+  if not Flow.campaign or not Flow.campaign.active then Flow.campaign=require('src.campaign').new() end
+  battle=assert(Flow.campaign:deploy(party));map=battle.map
+ end
  modal=nil
  warriorSelected=false
  message=nil
@@ -342,14 +351,14 @@ local function buildUI()
    if chest then modal=selected end
   end)
  end
- if warriorSelected and selected and selected.kind and not battle:actionError() then
+ if warriorSelected and selected and not battle:actionError() then
   if battle:canToggleDoor(selected) then
    add(575,104,selected.open and '문 닫기' or '문 열기',function()
     message=battle:toggleDoor(selected)
    end)
   end
-  if battle:canAttack(selected) then
-   add(687,108,'공격',function() message=battle:attack(selected) end)
+  if battle:canBreak(selected) then
+   add(687,108,'장애물 공격',function() message=battle:breakObstacle(selected) end)
   end
  end
  for i,unit in ipairs(battle.units) do
@@ -387,10 +396,19 @@ end
 function love.update(dt)
  if Flow.screen~='battle' then return end
  jumpTime=math.max(0,jumpTime-(dt or 0))
+ if battle.enemyPhase then
+  battle.enemyPhase.timer=battle.enemyPhase.timer+(dt or 0)
+  if battle.enemyPhase.timer>=.12 then battle.enemyPhase.timer=0;require('src.enemy_ai').tick(battle);refresh() end
+  if not battle.enemyPhase then
+   message=battle.enemyLog
+   if battle.won or battle.lost then Flow:finishBattle(battle,message) end
+  end
+ end
  local x,y=love.mouse.getPosition()
  hover=not helpOpen and inMapArea(y) and pick(x,y) or nil
 end
 local function battleClick(x,y,button)
+ if battle.enemyPhase then return end
  if modal then clickItemModal(x,y,button); buildUI(); return end
  if button==2 then
   battle:cancelCharge()
@@ -438,7 +456,7 @@ local function battleClick(x,y,button)
   if math.abs(x-ax)<=15 and math.abs(y-ay)<=25 then target=ally.tile;clickedAlly=ally end
  end
  local skill=Skills[battle.skillId]
- if warriorSelected and not battle.moveMode and skill.effect and
+ if warriorSelected and not battle.moveMode and skill.effect and not (target and (target.kind or target.object=='tree' or target.object=='rock')) and
   (battle.pendingAction or skill.effect=='summon' or skill.effect=='sky' or skill.effect=='teleport' or
    skill.effect=='heal' or skill.effect=='revive' or skill.effect=='reveal' or skill.effect=='hypnosis' or skill.effect=='shield') then
   selected=nil;message=battle:cast(battle.pendingAction and target or clickedAlly or target)
@@ -447,7 +465,7 @@ local function battleClick(x,y,button)
  elseif warriorSelected and not battle.moveMode and Skills[battle.skillId].area=='groups' and target and not target.kind and battle:areaGroupAt(target) then
   selected=nil
   message=battle:castArea(battle:areaGroupAt(target))
- elseif target and (target.kind or battle.chests[target]) then
+ elseif target and (target.kind or battle.chests[target] or target.object=='tree' or target.object=='rock') then
   selected=target
   message=nil
  elseif target==battle.warrior or (math.abs(x-ux)<=18 and math.abs(y-uy)<=30) then
@@ -494,12 +512,11 @@ function love.mousepressed(x,y,button)
   return
  end
  battleClick(x,y,button)
- if battle.won then Flow:finish(true,message)
- elseif battle.lost then Flow:finish(false,message) end
+ if battle.won or battle.lost then Flow:finishBattle(battle,message) end
 end
 
 function love.keypressed(k,_,isRepeat)
- if isRepeat or Flow.screen~='battle' then return end
+ if isRepeat or Flow.screen~='battle' or battle.enemyPhase then return end
  if modal then
   if k=='escape' then modal=nil end
   return
@@ -597,7 +614,7 @@ function love.draw()
    g.setColor(1,1,1)
    g.rectangle('fill',tx-8,ty-17,16,3)
    g.setColor(.85,.12,.12)
-   g.rectangle('fill',tx-8,ty-17,16*enemy.health/45,3)
+   g.rectangle('fill',tx-8,ty-17,16*enemy.health/(enemy.maxHealth or 45),3)
   end
  end
  PixelView.finish()
@@ -660,7 +677,7 @@ function love.draw()
  else
   g.printf('?',panelX+18,panelY+59,24,'center')
  end
- g.print('남은 행동 '..battle.remaining,panelX+12,panelY+105)
+ g.print(battle.enemyPhase and '적 동시 행동 중' or ('남은 행동 '..battle.remaining),panelX+12,panelY+105)
  panelButton(142,'턴 종료',battle.rolled and not battle.won)
  if map.pulleys[battle.warrior] then
   panelButton(184,'도르래 이용',warriorSelected and not battle:actionError()
@@ -695,7 +712,7 @@ function love.draw()
  end
  local enemy=battle:enemyAt(hover)
  if enemy and not selected and not message then
-  detail=enemy.name..' · 체력 '..enemy.health..'/45'
+  detail=enemy.name..' · 체력 '..enemy.health..'/'..(enemy.maxHealth or 45)..(enemy.ap and ' · 행동 '..enemy.ap or '')
   if battle:canAttack(enemy.tile) then
    local low,high=Special.preview(battle,enemy)
    detail=detail..' · 예상 피해 '..low..'~'..high
@@ -726,4 +743,8 @@ function love.draw()
   for i,line in ipairs(help) do g.print(line,x+14,124+(i-1)*25) end
  end
  if modal then drawItemModal(g) end
+end
+
+function love.quit()
+ if Flow.campaign and Flow.campaign.active then Flow.campaign:reset() end
 end
