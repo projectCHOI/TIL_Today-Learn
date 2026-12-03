@@ -27,6 +27,7 @@ function Damage.terrain(attackerHeight,defenderHeight)
 end
 
 function Damage.effectiveness(attackType,defenderTypes)
+ if typeName(attackType)=='에스퍼' then return 1.5 end
  local row=TypeChart[typeName(attackType)]
  assert(type(defenderTypes)=='table' and #defenderTypes>=1 and #defenderTypes<=2,
   'Defender needs one or two types')
@@ -43,6 +44,8 @@ function Damage.effectiveness(attackType,defenderTypes)
  return multiplier
 end
 
+-- With a gem, each skill/gem vs defender-type pairing contributes its strengths.
+-- Do not deduplicate attack types: matching skill and gem intentionally stack.
 function Damage.gemEffectiveness(attackType,gemType,defenderTypes)
  local multiplier=1
  local seen={}

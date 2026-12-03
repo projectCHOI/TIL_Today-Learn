@@ -29,8 +29,8 @@ function Battle.new(map,character,bag)
  character=assert(party[1],'출전 캐릭터가 없습니다.')
  local chests={}
  for index,position in ipairs(outpost.chests) do
-  local tile=assert(Grid.get(map,position[1],position[2]))
-  chests[tile]={item=index,open=false}
+  local tile=Grid.get(map,position[1],position[2])
+  if tile then chests[tile]={item=index,open=false} end
  end
  local enemies={}
  local positions={{2,5},{3,4},{3,6}}
@@ -52,16 +52,18 @@ function Battle.new(map,character,bag)
 end
 
 function Battle:roll(random)
- if self.rolled or self.won or self.lost or self.pendingCharge or self.pendingAction then return end
+ if self.rolled or self.won or self.lost or self.enemyPhase or self.pendingCharge or self.pendingAction then return end
  self.random=random
  self.dice={}
  local total=0
- for i=1,(#self.units>=2 and 2 or 1) do self.dice[i]=random(1,6);total=total+self.dice[i] end
+ local living=0;for _,u in ipairs(self.units) do if u.health>0 then living=living+1 end end
+ for i=1,(living>=2 and 2 or 1) do self.dice[i]=random(1,6);total=total+self.dice[i] end
  self.rolled=total
  self.remaining=total
 end
 
 function Battle:selectUnit(unit)
+ if self.enemyPhase then return false end
  for _,ally in ipairs(self.units) do
   if ally==unit and ally.health>0 then self:cancelCharge();self.pendingAction=nil;self.moveMode=false;self.active=ally;return true end
  end
@@ -70,9 +72,14 @@ end
 function Battle:unitAt(tile,includeDead) return Units.at(self,tile,includeDead) end
 function Battle:occupied(except) return Units.occupied(self,except or self.active) end
 function Battle:endTurn()
- if self.won or self.lost then return end
+ if self.won or self.lost or self.enemyPhase then return end
  if self.pendingCharge or self.pendingAction then return '진행 중인 기술을 완료하거나 취소하세요.' end
  local text=require('src.summoning').endTurn(self)
+ if self.map.campaign then
+  for _,enemy in ipairs(self.enemies) do if enemy.health>0 and enemy.hypnotized then require('src.summoning').wander(self,enemy) end end
+  require('src.enemy_ai').begin(self)
+  return '적 동시 행동 중'
+ end
  if not self.won and not self.lost then
   for _,enemy in ipairs(self.enemies) do
    if enemy.health>0 then
@@ -104,6 +111,7 @@ function Battle:endTurn()
 end
 
 function Battle:actionError()
+ if self.enemyPhase then return '적 행동 중입니다.' end
  if self.won then return '승리했습니다.' end
  if self.lost then return '전투에서 패배했습니다.' end
  if self.pendingCharge or self.pendingAction then return '진행 중인 기술을 완료하거나 취소하세요.' end
@@ -113,11 +121,19 @@ function Battle:actionError()
  if (self.actionLocks or 0)>0 then return '행동 불능 상태입니다.' end
 end
 
+function Battle:blockedTiles(except)
+ local occupied=self:occupied(except)
+ for tile in pairs(self.chests) do occupied[tile]=true end
+ return occupied
+end
 function Battle:canMove(tile,pulley)
  if self.pendingCharge or (self.moveLocks or 0)>0 then return nil,'이동할 수 없습니다.' end
  if self.chests[tile] then return nil,'상자가 이동을 막습니다.' end
- local occupied=self:occupied()
- return Movement.step(self.map,self.warrior,tile,occupied,pulley)
+ local occupied=self:blockedTiles(self.active)
+ if pulley then return Movement.step(self.map,self.warrior,tile,occupied,true) end
+ local path=require('src.navigation').path(self.map,self.tile,tile,occupied)
+ if not path or #path==0 then return nil,'이동 가능한 경로가 없습니다.' end
+ return #path,nil,path
 end
 
 -- Shared enemy movement entry point for future AI path selection.
@@ -341,8 +357,8 @@ function Battle:attack(target)
  if not pending then self.remaining=self.remaining-skill.cost end
  local result
  if target.kind then
-  World.damage(target,10)
-  result='시설물에 시험 피해 10을 입혔습니다.'
+  World.damage(target,self.stats[2])
+  result='시설물에 고정 피해 '..self.stats[2]..'을 입혔습니다.'
  else
   local enemy=self:enemyAt(target)
   local amount,hit,revived=Combat.execute(self.active,enemy,skill,self.random or math.random)
@@ -363,6 +379,20 @@ function Battle:attack(target)
  return result
 end
 
+function Battle:canBreak(target)
+ if not target then return false end
+ if target.kind then return target.hp>0 and self:touches(target) end
+ return (target.object=='tree' or target.object=='rock') and math.max(math.abs(target.q-self.tile.q),math.abs(target.r-self.tile.r))==1
+  and Combat.pathClear(self.map,self.tile,target)
+end
+function Battle:breakObstacle(target)
+ local locked=self:consumeActionLock();if locked then return locked end
+ local why=self:actionError();if why then return why end
+ if not self:canBreak(target) then return '인접한 파괴 가능 장애물을 선택하세요.' end
+ if target.kind then World.damage(target,self.stats[2]) else World.damageObject(target,self.stats[2]) end
+ self.remaining=self.remaining-1
+ return '장애물에 순수 공격력 고정 피해 '..self.stats[2]
+end
 function Battle:toggleDoor(edge)
  local locked=self:consumeActionLock();if locked then return locked end
  local errorMessage=self:actionError()
@@ -392,11 +422,22 @@ function Battle:act(tile,pulley)
   self.moveLocks=self.moveLocks-1
   return '장작패기 효과로 이번 이동을 할 수 없습니다.'
  end
- local cost,reason=self:canMove(tile,pulley)
+ if tile and (tile.object=='tree' or tile.object=='rock') and math.max(math.abs(tile.q-self.tile.q),math.abs(tile.r-self.tile.r))==1 then
+  if not Combat.pathClear(self.map,self.tile,tile) then return '공격 경로가 막혔습니다.' end
+  World.damageObject(tile,self.stats[2]);self.remaining=self.remaining-1
+  return '자연물에 고정 피해 '..self.stats[2]
+ end
+ local cost,reason,path=self:canMove(tile,pulley)
  if not cost then return reason end
- self.warrior=tile
- self.tile=tile
- self.remaining=self.remaining-cost
+ if cost>self.remaining then return '행동력 부족' end
+ self.lastPath=path or {tile}
+ -- Resolve intermediate flags, so an automatic route cannot pass through a victory tile unnoticed.
+ local used=0
+ for _,step in ipairs(self.lastPath) do
+  self.tile=step;used=used+1
+  if step.flag==2 then break end
+ end
+ self.remaining=self.remaining-used
  self:resolveOutcome()
  return self.won and '승리했습니다. 적군 깃발에 도달했습니다.' or '이동했습니다.'
 end
