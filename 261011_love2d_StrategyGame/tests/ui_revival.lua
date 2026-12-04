@@ -1,3 +1,4 @@
+require('src.game_flow').sandbox=true
 -- Headless integration: select unit, open the fixed chest, take stone, inspect bag.
 local printed={}
 local noop=function() end
@@ -7,7 +8,7 @@ local g=setmetatable({print=capture,printf=capture,getDimensions=function() retu
 love={graphics=g,filesystem={getInfo=function() return false end},mouse={getPosition=function() return 600,400 end},math={random=function(a,z) return a end}}
 package.loaded['ImpossibilityGuildMain']=nil
 require('ImpossibilityGuildMain');love.load()
-local flow=require('src.game_flow');flow.selectedCharacter=require('src.characters')[1];flow.screen='lobby'
+local flow=require('src.game_flow');flow.selectedParty={};flow.selectedCharacter=require('src.characters')[1];flow.screen='lobby'
 love.mousepressed(600,490,1)
 local camera=require('src.camera')
 local ux,uy=camera.project(2,10,0)
