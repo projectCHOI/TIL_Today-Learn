@@ -1,3 +1,4 @@
+require('src.game_flow').sandbox=true
 -- Headless callback smoke test. It does not verify real LÖVE rendering.
 local noop=function() end
 local printed={}
@@ -11,15 +12,15 @@ love.load()
 local flow=require('src.game_flow')
 local chars=require('src.characters')
 local p=require('src.progression')
-for _,character in ipairs({chars[1],chars[2],chars[3]}) do
+for _,character in ipairs(chars) do
  for _,screen in ipairs({'title','lobby','roster','character_detail','result'}) do
   flow.screen=screen;flow.character=character;love.draw()
  end
 end
-for _,character in ipairs({chars[1],chars[2],chars[3]}) do
+for _,character in ipairs(chars) do
 for rank=1,3 do
  p.get(character).rank=rank
- flow.screen='lobby';flow.selectedCharacter=character
+ flow.screen='lobby';flow.selectedParty={};flow.selectedCharacter=character
  love.mousepressed(600,490,1)
  assert(flow.screen=='battle')
  printed={};love.update(.016);love.draw()
@@ -36,7 +37,10 @@ for rank=1,3 do
  love.mousepressed(600,400,2)
 end
 end
-assert(flow:selectCharacter(chars[4])==false)
-flow.selectedCharacter=nil;assert(flow:selectCharacter(chars[1]));assert(flow:selectCharacter(chars[2]));assert(flow:getSelectedCharacter()==chars[2]);assert(flow:selectCharacter(chars[2]));assert(flow:getSelectedCharacter()==nil)
+flow.selectedCharacter=nil;flow.selectedParty={}
+assert(flow:selectCharacter(chars[1]));assert(flow:selectCharacter(chars[2]));assert(flow:selectCharacter(chars[3]))
+assert(not flow:selectCharacter(chars[4]) and #flow:getParty()==3)
+assert(flow:selectCharacter(chars[1]) and #flow:getParty()==2)
+flow.selectedParty={};flow.selectedCharacter=nil
 flow.screen='roster';love.mousepressed(250,350,1);assert(flow.screen=='character_detail' and flow.character==chars[2]);love.mousepressed(880,600,1);assert(flow:getSelectedCharacter()==chars[2]);flow.screen='lobby';love.mousepressed(600,490,1);assert(flow.screen=='battle')
 print('UI callbacks passed: title/lobby/roster/details/result, all three ranks, six skills, camera/help/bag')
