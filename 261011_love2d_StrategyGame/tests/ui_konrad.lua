@@ -1,3 +1,4 @@
+require('src.game_flow').sandbox=true
 -- Headless end-to-end inputs for Konrad's self-cast and selected-region UI.
 local output={}
 local noop=function() end
@@ -17,7 +18,7 @@ require('ImpossibilityGuildMain');love.load()
 local flow=require('src.game_flow');local char=require('src.characters')[3]
 local camera=require('src.camera');local grid=require('src.grid');local progress=require('src.progression')
 local function start(rank)
- progress.get(char).rank=rank;flow.screen='lobby';flow.selectedCharacter=char
+ progress.get(char).rank=rank;flow.screen='lobby';flow.selectedParty={};flow.selectedCharacter=char
  love.mousepressed(600,490,1)
  local x,y=camera.project(2,10,0);love.mousepressed(x,y,1)
  love.mousepressed(1050,260,1)
