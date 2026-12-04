@@ -1,3 +1,4 @@
+-- Region selection and knockback shared by area skills.
 local Grid=require('src.grid')
 local Combat=require('src.combat')
 local Area={}

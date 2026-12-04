@@ -12,6 +12,10 @@ function Flow:isSelected(character)
  return false
 end
 function Flow:selectCharacter(character)
+ if self.campaign and self.campaign.active then
+  if not self.campaign:eligible(character) then self.selectionError='사망한 캐릭터입니다.';return false end
+  if self.campaign.locked[character.name] then self.selectionError='생존 출전자는 교체할 수 없습니다.';return false end
+ end
  if not character or not character.deployable then return false end
  if #self.selectedParty==0 and self.selectedCharacter then self.selectedParty={self.selectedCharacter} end
  for i,c in ipairs(self.selectedParty) do
@@ -54,7 +58,18 @@ local function button(x,y,w,h,label,action,active)
  return {x=x,y=y,w=w,h=h,label=label,action=action,active=active}
 end
 
+function Flow:finishBattle(b,reason)
+ if not self.campaign or not self.campaign.active then return self:finish(b.won,reason) end
+ local status,records=self.campaign:complete(b)
+ self.stageStatus=status;self.records=records
+ self.success=status=='clear' or status=='next';self.reason=reason;self.screen='result'
+ local survivors={}
+ for _,u in ipairs(b.units) do if u.health>0 then survivors[#survivors+1]=u.character end end
+ self.selectedParty=survivors;self.selectedCharacter=survivors[1]
+end
 function Flow:finish(success,reason)
+ if self.campaign and self.campaign.active then self.campaign:reset() end
+ self.stageStatus=nil;self.records=nil
  self.success=success
  self.reason=reason
  self.screen='result'
@@ -145,9 +160,14 @@ local function layout(flow,w,h)
   local names={}
   for _,c in ipairs(flow:getParty()) do names[#names+1]=c.korean end
   local party=#names>0 and ('출전 캐릭터 · '..table.concat(names,' / ')) or '출전 캐릭터를 선택하세요.'
+  if flow.campaign and flow.campaign.active then party=require('src.campaign').stages[flow.campaign.stage].name..' · '..party end
+  if flow.selectionError then party=party..' / '..flow.selectionError end
   return '게임 대기실',party,{
    centered(cy+18,'캐릭터 선택',function() flow.screen='roster' end),
    centered(cy+78,'게임 실행',flow.selectedCharacter and function()
+    if flow.campaign and flow.campaign.active then
+     local ok,why=flow.campaign:validate(flow:getParty());if not ok then flow.selectionError=why;return end
+    end
     flow.screen='battle'
     return 'start'
    end)
@@ -189,7 +209,12 @@ local function layout(flow,w,h)
    end)
   }
  end
- return flow.success and '전투 성공' or '전투 실패',flow.reason,{
+ if flow.stageStatus=='next' or flow.stageStatus=='retry' then
+  return flow.stageStatus=='next' and '스테이지 완료' or '출전 파티 전멸',
+   '다음: '..require('src.campaign').stages[flow.campaign.stage].name..' · 생존자 상태 유지',{
+   centered(cy+35,'편성 확인 후 계속',function() flow.screen='lobby' end)}
+ end
+ return flow.stageStatus=='clear' and '원정 클리어 · 최종 기록' or (flow.success and '전투 성공' or '원정 종료'),flow.reason,{
   centered(cy+35,'대기실로 돌아가기',function()
    flow.selectedCharacter=nil;flow.selectedParty={}
    flow.screen='lobby'
@@ -227,6 +252,16 @@ function Flow:draw(fonts)
  g.setFont(fonts.body)
  if self.screen=='character_detail' then drawCharacterDetail(g,w,h,self.character) end
  if detail then g.printf(detail,0,h/2-96,w,'center') end
+ if self.screen=='result' and self.records then
+  local Items=require('src.items')
+  for i,rec in ipairs(self.records) do
+   local inventory={}
+   for index,item in ipairs(Items) do if (rec.bag[index] or 0)>0 then inventory[#inventory+1]=item.name..'×'..rec.bag[index] end end
+   if rec.gem then inventory[#inventory+1]='장착 '..Items[rec.gem].name end
+   local status=rec.dead and '사망' or rec.entered and '생존 출전' or '미출전'
+   g.printf(rec.name..' · '..status..' · '..rec.rank..' · '..(#inventory>0 and table.concat(inventory,', ') or '아이템 없음'),40,h/2+105+(i-1)*34,w-80,'left')
+  end
+ end
  for _,control in ipairs(controls) do
   g.setColor(control.active and accent or {.96,.96,.97})
   g.rectangle('fill',control.x,control.y,control.w,control.h,8,8)

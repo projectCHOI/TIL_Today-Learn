@@ -2,6 +2,7 @@
 local P={}
 local sessions={}
 local labels={'하급','중급','상급'}
+function P.reset() sessions={} end
 function P.get(character)
  local id=character.name
  if not sessions[id] then sessions[id]={rank=1,uses={}} end

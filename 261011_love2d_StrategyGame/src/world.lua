@@ -43,11 +43,12 @@ function W.new(a,e,preset)
     local kind='wall'
     if n and (doorTargets[t]==n or (not preset and not door)) then kind='door'; door=true end
     local j=i==4 and 1 or i*2+1
-    map.edges[#map.edges+1]={tile=t,neighbor=n,kind=kind,hp=kind=='door' and 60 or 100,maxhp=kind=='door' and 60 or 100,open=false,
+    map.edges[#map.edges+1]={tile=t,neighbor=n,kind=kind,hp=kind=='door' and 10 or 20,maxhp=kind=='door' and 10 or 20,open=false,
       ax=vertices[i*2-1],ay=vertices[i*2],bx=vertices[j],by=vertices[j+1],height=1.45}
    end
   end
  end
+ for _,t in ipairs(map.tiles) do if t.object=='tree' or t.object=='rock' then t.objectHP=t.object=='tree' and 15 or 30 end end
  return map
 end
 function W.toggle(edge)
@@ -58,6 +59,12 @@ function W.damage(edge,amount)
  if amount<=0 then return end
  edge.hp=math.max(0,edge.hp-amount)
  if edge.hp==0 then edge.open=false end
+end
+function W.damageObject(tile,amount)
+ if tile.object~='tree' and tile.object~='rock' then return false end
+ tile.objectHP=math.max(0,(tile.objectHP or (tile.object=='tree' and 15 or 30))-amount)
+ if tile.objectHP==0 then tile.object=nil end
+ return true
 end
 function W.blocked(map,a,b)
  for _,edge in ipairs(map.edges) do

@@ -1,3 +1,4 @@
+-- Shared move-then-attack geometry. Blue/red cells are skill data.
 local Grid=require('src.grid')
 local World=require('src.world')
 local Combat=require('src.combat')
@@ -22,7 +23,7 @@ function Charge.canLand(battle,tile,skill)
  local occupied=battle.occupied and battle:occupied() or {}
  for _,enemy in ipairs(battle.enemies) do if enemy.health>0 then occupied[enemy.tile]=true end end
  for chest in pairs(battle.chests) do occupied[chest]=true end
- if occupied[tile] or tile.object=='rock' then return false end
+ if occupied[tile] or tile.object=='rock' or tile.object=='tree' then return false end
  -- Never move through a closed door, wall, unit, chest or rock.
  -- Eagle Talon alone can traverse height gaps of up to three without a pulley.
  local maxSteps=Grid.distance(origin,tile)
@@ -33,7 +34,7 @@ function Charge.canLand(battle,tile,skill)
   if steps<maxSteps then
    for _,d in ipairs({{1,0},{-1,0},{0,1},{0,-1}}) do
     local nextTile=Grid.get(battle.map,from.q+d[1],from.r+d[2])
-    if nextTile and not seen[nextTile] and not occupied[nextTile] and nextTile.object~='rock'
+    if nextTile and not seen[nextTile] and not occupied[nextTile] and nextTile.object~='rock' and nextTile.object~='tree'
      and math.abs(from.height-nextTile.height)<=(skill.jumpHeight or 1)
      and (not skill.jumpHeight or math.abs(origin.height-nextTile.height)<=skill.jumpHeight)
      and not World.blocked(battle.map,from,nextTile) then
