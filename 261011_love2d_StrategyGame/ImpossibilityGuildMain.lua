@@ -25,10 +25,11 @@ local pulleyColor={67/255,226/255,189/255}
 local function actionHighlights()
  local colors={}
  if not warriorSelected or battle.won or battle.lost or (battle.rolled and battle.remaining==0 and not battle.pendingCharge) then return colors end
+ local routes=battle:movementPaths()
  for _,tile in ipairs(map.tiles) do
   if Skills[battle.skillId].charge and not battle.moveMode then
    if battle:canCharge(tile) then colors[tile]={.2,.4,1} end
-  elseif battle:canMove(tile,false) then colors[tile]=moveColor end
+  elseif battle:canMove(tile,false,routes) then colors[tile]=moveColor end
  end
  if Skills[battle.skillId].effect and not battle.moveMode then
   for tile in pairs(Special.cells(battle)) do colors[tile]={.2,.4,1} end
@@ -45,7 +46,7 @@ local function actionHighlights()
   colors[landing]=pulleyColor
  end
  if hover and not hover.kind and battle.moveMode then
-  local cost,_,path=battle:canMove(hover,false)
+  local cost,_,path=battle:canMove(hover,false,routes)
   if cost and path then for _,t in ipairs(path) do colors[t]=cost<=battle.remaining and {.95,.6,.2} or {.55,.55,.55} end end
  end
  if battle.moveMode then return colors end
@@ -69,8 +70,9 @@ local function rebuild()
   for _,character in ipairs(party) do bags[character.name]=bags[character.name] or {} end
   battle=Battle.new(map,party,bags)
  else
-  if not Flow.campaign or not Flow.campaign.active then Flow.campaign=require('src.campaign').new() end
+  if not Flow.campaign or not Flow.campaign.active then Flow.campaign=require('src.campaign').new(love.math.random) end
   battle=assert(Flow.campaign:deploy(party));map=battle.map
+  if Flow.campaign.stage==1 then battle.tutorialProgress={} end
  end
  modal=nil
  warriorSelected=false
@@ -329,6 +331,7 @@ local function buildUI()
  add(444,106,'조작 안내',function() helpOpen=not helpOpen end,helpOpen)
  add(925,72,'이동',function() battle:cancelCharge();battle.moveMode=not battle.moveMode;warriorSelected=true;message='이동할 칸을 선택하세요.' end,battle.moveMode)
  add(815,92,'가방',function() modal='bag'; message=nil end)
+ if battle.campaign then add(1005,160,'스테이지 재시작',function() Flow.screen='restart' end) end
  for i,id in ipairs(battle:skillIds()) do
   local skill=Skills[id]
   local skillId=id
@@ -637,8 +640,9 @@ function love.draw()
   end
  end
  g.setColor(0,0,0)
- g.print('불가능 길드 / 폐허 초소',25,22)
- g.print('144칸 · 12 × 12',g.getWidth()-165,22)
+ local spec=battle.campaign and require('src.campaign').stages[battle.campaign.stage]
+ g.print('불가능 길드 / '..(spec and spec.name or '시험 전투')..' · 턴 '..battle.turn,25,22)
+ g.print(tostring(#map.tiles)..'칸'..(map.width and (' · '..map.width..' × '..map.height) or ''),g.getWidth()-190,22)
  for _,button in ipairs(buttons) do
   g.setColor(button.active and {.79,.88,.80} or {.94,.94,.93})
   g.rectangle('fill',button.x,button.y,button.w,button.h,5,5)
@@ -693,6 +697,11 @@ function love.draw()
  if battle.character.name=='Vulkan' and progress.rank>=2 then
   g.print('분노 위력 '..(30+30*battle.rageStacks),panelX+12,panelY+344)
  end
+ if battle.campaign and battle.campaign.stage==1 then
+  local text=require('src.tutorial').message(battle)
+  g.setColor(1,1,.88,.96);g.rectangle('fill',205,g.getHeight()-107,g.getWidth()-410,30,4,4)
+  g.setColor(0,0,0);g.printf(text,212,g.getHeight()-100,g.getWidth()-424,'center')
+ end
  local y=g.getHeight()-68
  g.setColor(.96,.96,.95)
  g.rectangle('fill',25,y,g.getWidth()-50,46,5,5)
@@ -745,6 +754,12 @@ function love.draw()
  if modal then drawItemModal(g) end
 end
 
+function love.wheelmoved(_,dy)
+ if Flow.screen=='result' and Flow.records then
+  local visible=love.graphics.getHeight()/2-120
+  Flow.recordScroll=math.max(0,math.min(math.max(0,(Flow.recordHeight or 0)-visible),(Flow.recordScroll or 0)-dy*40))
+ end
+end
 function love.quit()
  if Flow.campaign and Flow.campaign.active then Flow.campaign:reset() end
 end
