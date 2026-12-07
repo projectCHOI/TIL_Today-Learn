@@ -9,7 +9,7 @@ local flow=require('src.game_flow');flow.sandbox=false;flow.campaign=nil;flow.se
 package.loaded['ImpossibilityGuildMain']=nil;require('ImpossibilityGuildMain');love.load()
 local chars=require('src.characters');flow:selectCharacter(chars[1]);flow:selectCharacter(chars[2]);flow:selectCharacter(chars[3]);flow.screen='lobby'
 love.mousepressed(600,510,1);assert(flow.screen=='battle');local campaign=flow.campaign;local b=campaign.battle
-assert(#b.map.tiles==100 and #b.enemies==2)
+assert(#b.map.tiles==100 and #b.enemies==10)
 love.draw()
 -- One asynchronous enemy phase through actual update callbacks.
 love.mousepressed(70,200,1);b:roll(love.math.random);b:endTurn();assert(b.enemyPhase)
@@ -26,7 +26,8 @@ for stage=2,4 do
 end
 assert(flow.stageStatus=='clear' and #flow.records==7 and not campaign.active)
 -- Start a fresh expedition and abandon it through the existing confirmation screen.
-love.mousepressed(600,470,1);assert(flow.screen=='lobby')
+love.mousepressed(600,470,1);assert(flow.screen=='title')
+flow.screen='lobby'
 flow:selectCharacter(chars[4]);love.mousepressed(600,510,1);assert(flow.campaign.active)
 flow.screen='retreat';love.draw();love.mousepressed(600,510,1);assert(not flow.campaign.active and flow.screen=='result')
 print('Expedition UI passed: 4 stage sizes, enemy update, next-stage lobby, clear record, abandon/reset')

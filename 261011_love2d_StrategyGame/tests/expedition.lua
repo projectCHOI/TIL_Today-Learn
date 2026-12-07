@@ -34,7 +34,7 @@ check(#b.units>=5,'previous casualties available for resurrection')
 for _,e in ipairs(b.enemies) do eq(e.health,e.maxHealth) end
 b.won=true;b.lost=false;eq(camp:complete(b),'next')
 b=assert(camp:deploy({Ch[5]}));b.won=true;eq(camp:complete(b),'next')
-b=assert(camp:deploy({Ch[5]}));eq(b.enemies[1].profile.grade,4);b.won=true
+b=assert(camp:deploy({Ch[5]}));eq(b.enemies[#b.enemies].profile.grade,4);b.won=true
 local status,records=camp:complete(b);eq(status,'clear');eq(#records,7);check(records[3].dead,'death in clear record');eq(records[1].rank,'중급');eq(P.get(Ch[1]).rank,1);check(not camp.active)
 -- All-roster death, quitting, and unused members.
 camp=Camp.new();b=assert(camp:deploy({Ch[1]}));b.units[1].health=0;b.lost=true;eq(camp:complete(b),'retry')
