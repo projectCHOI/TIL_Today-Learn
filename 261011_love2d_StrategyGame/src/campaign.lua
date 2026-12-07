@@ -3,16 +3,20 @@ local B=require('src.skirmish')
 local P=require('src.progression')
 local Roster=require('src.characters')
 local Monsters=require('src.monsters')
+local Layout=require('src.stage_layouts')
+local Loot=require('src.loot')
 local Campaign={}
 Campaign.__index=Campaign
--- Only sizes are final. Layout, monster counts, chest contents are playable placeholders.
-Campaign.stages={{name='튜토리얼',width=10,height=10,monsters={1,4}},
- {name='스테이지 1',width=20,height=10,monsters={3,9,11,5}},
- {name='스테이지 2',width=20,height=15,monsters={10,13,17,22,16}},
- {name='보스전',width=20,height=20,monsters={25}}}
-function Campaign.new()
+Campaign.stages={
+ {name='튜토리얼',width=10,height=10,counts={10,0,0},boxes=10,role='이동·주사위·공격·상자·보석 사용 학습'},
+ {name='스테이지 1',width=20,height=10,counts={10,5,0},boxes=20,role='고도·벽·문을 활용하는 전투'},
+ {name='스테이지 2',width=20,height=15,counts={5,10,3},boxes=30,role='상급 몬스터 전투·보스전 준비'},
+ {name='보스전',width=20,height=20,counts={20,0,0},boxes=40,boss=true,role='보스를 처치하면 원정 클리어'}
+}
+function Campaign.new(random)
  P.reset()
- return setmetatable({stage=1,members={},entered={},active=true,attempt=0,locked={}},Campaign)
+ return setmetatable({stage=1,members={},entered={},active=true,attempt=0,locked={},random=random or math.random,
+  chestStates={},pendingMode='new'},Campaign)
 end
 function Campaign:eligible(character)
  local u=self.members[character.name]
@@ -25,54 +29,79 @@ function Campaign:validate(party)
  for name in pairs(self.locked) do if not selected[name] then return false,'생존 출전자는 교체할 수 없습니다.' end end
  return true
 end
-function Campaign.map(index)
- local s=Campaign.stages[index];local m=G.rectangle(s.width,s.height)
- m.edges={};m.buildings={};m.pulleys={};m.campaign=true
- for i,t in ipairs(m.tiles) do t.height=0;t.id=i end
- -- Deliberately sparse test layout; no unconfirmed probability distribution.
- G.get(m,s.width-1,s.height-1).flag=2
- for _,a in ipairs({{4,2,'tree',15},{4,3,'rock',30},{3,2,'grass'}}) do
-  local t=G.get(m,a[1],a[2]);t.object=a[3];t.objectHP=a[4]
+function Campaign.map(index) return Layout.make(Campaign.stages[index],index) end
+local function clearTransient(u)
+ u.attackers={};u.rageStacks=0;u.moveLocks=nil;u.actionLocks=nil;u.auras=nil
+ u.howlUsed=nil;u.attackBonus=0;u.specialBonus=0
+end
+function Campaign:openChest(chest,tile)
+ local state=self.chestStates[chest.id]
+ if state then state.open=true;state.item=chest.item;state.q=tile.q;state.r=tile.r end
+end
+function Campaign:takeChest(chest,tile)
+ self:openChest(chest,tile)
+ local state=self.chestStates[chest.id];if state then state.taken=true end
+end
+function Campaign:makeChests(b,mode)
+ if mode~='retry' then self.chestStates={} end
+ local spec=Campaign.stages[self.stage];local map=b.map;local occupied={};local states=self.chestStates
+ for _,u in ipairs(b.units) do if u.health>0 then occupied[u.tile]=true end end
+ local fixed=self.stage==1 and 3 or 0
+ -- Keep opened/unclaimed chest positions before allocating any other objects.
+ for _,state in pairs(states) do
+  if state.open and not state.taken then
+   local tile=assert(G.get(map,state.q,state.r));b.chests[tile]={id=state.id,item=state.item,open=true,tutorial=state.tutorial}
+   occupied[tile]=true
+  end
  end
- local high=G.get(m,2,1);high.height=2
- local low=G.get(m,1,1);m.pulleys[low]=high;m.pulleys[high]=low
- local function edge(x,y,kind)
-  local t=G.get(m,x,y);local n=G.get(m,x+1,y);local v=G.vertices(t,1)
-  local hp=kind=='door' and 10 or 20
-  m.edges[#m.edges+1]={tile=t,neighbor=n,kind=kind,hp=hp,maxhp=hp,open=false,
-   ax=v[1],ay=v[2],bx=v[3],by=v[4],height=1.45}
+ local candidates=Layout.fieldCells(map,occupied,self.random)
+ for i=1,fixed+spec.boxes do
+  local tutorial=i<=fixed and ({'heal','gem','revive'})[i] or nil
+  local id=tutorial and ('tutorial_'..tutorial) or ('field_'..(i-fixed))
+  local state=states[id]
+  if not state or (not state.open and not state.taken) then
+   local tile
+   if tutorial then tile=map.tutorialChests[i];occupied[tile]=true
+   else tile=Layout.placeChest(map,candidates,occupied,b.chests) end
+   local item=tutorial and Loot.tutorial(tutorial,self.random) or Loot.field(self.random)
+   state={id=id,q=tile.q,r=tile.r,item=item,open=false,taken=false,tutorial=tutorial};states[id]=state
+   b.chests[tile]={id=id,item=item,open=false,tutorial=tutorial}
+  end
  end
- edge(5,4,'wall');edge(5,5,'door')
- return m
+ return occupied
+end
+function Campaign:makeEnemies(b,occupied)
+ local spec=Campaign.stages[self.stage];local cells=Layout.fieldCells(b.map,occupied,self.random)
+ local far={};for _,t in ipairs(cells) do if t.q>=math.floor(spec.width*.55) then far[#far+1]=t end end
+ local ids={}
+ for grade,count in ipairs(spec.counts) do for _=1,count do ids[#ids+1]=(grade-1)*8+self.random(1,8) end end
+ if spec.boss then ids[#ids+1]=25 end
+ for i,id in ipairs(ids) do
+  local tile=table.remove(far)
+  if not tile then
+   for j=#cells,1,-1 do if not occupied[cells[j]] then tile=cells[j];table.remove(cells,j);break end end
+  end
+  assert(tile,'적 배치 공간이 부족합니다.');occupied[tile]=true
+  b.enemies[#b.enemies+1]=Monsters.new(id,tile,i)
+ end
 end
 function Campaign:deploy(party)
  local ok,why=self:validate(party);if not ok then return nil,why end
- local spec=Campaign.stages[self.stage];local map=Campaign.map(self.stage)
+ local map=Campaign.map(self.stage);local mode=self.pendingMode or 'new'
  local bags={};for _,c in ipairs(party) do bags[c.name]=self.members[c.name] and self.members[c.name].bag or {} end
  local b=B.new(map,party,bags);b.campaign=self;b.units={}
  for i,c in ipairs(party) do
-  local u=self.members[c.name] or require('src.units').new(c,G.get(map,1,2+i),bags[c.name])
-  u.stats=P.stats(c);u.maxHealth=u.stats[1];u.tile=G.get(map,1,2+i)
-  u.attackers={};u.rageStacks=0;u.moveLocks=nil;u.actionLocks=nil;u.auras=nil
-  u.howlUsed=nil;u.attackBonus=0;u.specialBonus=0
+  local u=self.members[c.name] or require('src.units').new(c,map.spawns[i],bags[c.name])
+  u.stats=P.stats(c);u.maxHealth=u.stats[1];u.tile=map.spawns[i];clearTransient(u)
   self.members[c.name]=u;self.entered[c.name]=true;b.units[#b.units+1]=u
  end
- -- Prior expedition casualties remain selectable resurrection targets, not deployed living units.
  for _,c in ipairs(Roster) do
   local u=self.members[c.name]
-  if u and u.health<=0 then u.tile=G.get(map,0,0);b.units[#b.units+1]=u end
+  if u and u.health<=0 then u.tile=G.get(map,0,0);clearTransient(u);b.units[#b.units+1]=u end
  end
  b.active=b.units[1];b.enemies={};b.chests={}
- for i,id in ipairs(spec.monsters) do
-  local t=G.get(map,spec.width-3-(i-1)%2,math.min(spec.height-2,3+i))
-  b.enemies[#b.enemies+1]=Monsters.new(id,t,i)
- end
- for i=1,18 do
-  local x=2+(i-1)%math.min(9,spec.width-3);local y=6+math.floor((i-1)/math.min(9,spec.width-3))
-  local t=G.get(map,x,y)
-  if t and not t.object then b.chests[t]={item=i,open=false} end
- end
- self.attempt=self.attempt+1;self.battle=b
+ local occupied=self:makeChests(b,mode);self:makeEnemies(b,occupied)
+ self.attempt=self.attempt+1;self.battle=b;self.pendingMode=nil
  return b
 end
 function Campaign:record()
@@ -86,23 +115,27 @@ function Campaign:record()
  return records
 end
 function Campaign:reset()
- self.active=false;self.members={};self.entered={};self.locked={};self.battle=nil;P.reset()
+ self.active=false;self.members={};self.entered={};self.locked={};self.battle=nil;self.chestStates={};P.reset()
+end
+function Campaign:prepare(b,mode)
+ self.locked={}
+ for _,u in ipairs(b.units) do
+  clearTransient(u)
+  if u.health>0 then self.locked[u.character.name]=true end
+ end
+ b.spirits={};self.pendingMode=mode
+end
+function Campaign:restart(b)
+ self:prepare(b,'restart')
+ return true
 end
 function Campaign:complete(b)
- self.locked={}
- if b.won and self.stage==4 then
-  local records=self:record();self:reset();return 'clear',records
- end
- for _,u in ipairs(b.units) do
-  u.auras=nil;u.attackBonus=0;u.specialBonus=0;u.moveLocks=nil;u.actionLocks=nil;u.howlUsed=nil;u.attackers={};u.rageStacks=0
-  if u.health>0 and b.won then self.locked[u.character.name]=true end
- end
- b.spirits={}
+ if b.won and self.stage==4 then local records=self:record();self:reset();return 'clear',records end
  local available=false
  for _,c in ipairs(Roster) do if self:eligible(c) then available=true end end
  if not available then self:reset();return 'gameover' end
- if b.won then self.stage=self.stage+1;self.attempt=0;return 'next' end
- -- World is discarded on redeployment; casualties/items/progress remain in member records.
+ self:prepare(b,b.won and 'new' or 'retry')
+ if b.won then self.stage=self.stage+1;self.attempt=0;self.chestStates={};return 'next' end
  return 'retry'
 end
 return Campaign

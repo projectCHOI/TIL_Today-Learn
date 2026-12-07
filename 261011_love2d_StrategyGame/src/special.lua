@@ -166,7 +166,7 @@ function Special.cast(b,target)
  elseif s.effect=='reveal' or s.effect=='hypnosis' or s.effect=='shield' or s.effect=='revive' or s.effect=='sky' then
   if s.effect=='revive' and b.campaign then
    local living=0;for _,ally in ipairs(b.units) do if ally.health>0 then living=living+1 end end
-   if living>=3 then return '임시 제한: 생존 출전자 3명일 때 귀환 불가 (편성 규칙 추가 논의 필요)' end
+   if living>=3 then return '생존 출전자가 3명입니다. 빈자리가 있어야 귀환할 수 있습니다.' end
   end
   if not Special.canTarget(b,target) then return '대상·범위·고도·도착 칸을 확인하세요.' end
  end

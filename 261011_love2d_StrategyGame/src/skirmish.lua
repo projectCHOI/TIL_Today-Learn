@@ -60,6 +60,7 @@ function Battle:roll(random)
  for i=1,(living>=2 and 2 or 1) do self.dice[i]=random(1,6);total=total+self.dice[i] end
  self.rolled=total
  self.remaining=total
+ require('src.tutorial').mark(self,'rolled')
 end
 
 function Battle:selectUnit(unit)
@@ -126,12 +127,15 @@ function Battle:blockedTiles(except)
  for tile in pairs(self.chests) do occupied[tile]=true end
  return occupied
 end
-function Battle:canMove(tile,pulley)
+function Battle:movementPaths()
+ return require('src.navigation').routes(self.map,self.tile,self:blockedTiles(self.active))
+end
+function Battle:canMove(tile,pulley,routes)
  if self.pendingCharge or (self.moveLocks or 0)>0 then return nil,'이동할 수 없습니다.' end
  if self.chests[tile] then return nil,'상자가 이동을 막습니다.' end
  local occupied=self:blockedTiles(self.active)
  if pulley then return Movement.step(self.map,self.warrior,tile,occupied,true) end
- local path=require('src.navigation').path(self.map,self.tile,tile,occupied)
+ local path=(routes or require('src.navigation').routes(self.map,self.tile,occupied))[tile]
  if not path or #path==0 then return nil,'이동 가능한 경로가 없습니다.' end
  return #path,nil,path
 end
@@ -168,6 +172,8 @@ function Battle:inspect(tile)
   if problem then return nil,problem end
   self.remaining=self.remaining-1
   chest.open=true
+  require('src.tutorial').mark(self,'opened')
+  if self.campaign then self.campaign:openChest(chest,tile) end
  end
  return chest
 end
@@ -177,8 +183,10 @@ function Battle:takeItem(tile)
  if not chest or not chest.open then return end
  local index=chest.item
  self.bag[index]=(self.bag[index] or 0)+1
+ if self.campaign then self.campaign:takeChest(chest,tile) end
  self.chests[tile]=nil
  local item=Items[index]
+ require('src.tutorial').mark(self,'taken')
  return item.name..' 획득'
 end
 
@@ -195,6 +203,7 @@ function Battle:useItem(index)
   self.bag[index]=self.bag[index]-1
   self.equippedGem=index;self.bag.equippedGem=index;self.extraElement=item.element
   self.remaining=self.remaining-1
+  require('src.tutorial').mark(self,'gem')
   return item.name..' 장착 · 행동력 1 소모'
  end
  local problem=self:actionError()
@@ -289,7 +298,13 @@ function Battle:resolveOutcome()
  for _,ally in ipairs(self.units) do
   if ally.health>0 then allyAlive=true;if ally.tile.flag==2 then flag=true end end
  end
- self.won=flag or (not enemyAlive and (allyAlive or Rules.simultaneousElimination=='victory'))
+ if self.campaign and self.campaign.stage==4 then
+  local bossDead=false
+  for _,enemy in ipairs(self.enemies) do if enemy.profile and enemy.profile.grade==4 and enemy.health<=0 then bossDead=true end end
+  self.won=bossDead
+ else
+  self.won=flag or (not enemyAlive and (allyAlive or Rules.simultaneousElimination=='victory'))
+ end
  self.lost=not self.won and not allyAlive
  -- Retain the active corpse until the next explicit selection; party members remain available.
 end
@@ -301,6 +316,7 @@ function Battle:consumeActionLock()
  end
 end
 function Battle:finishSkill(id,text)
+ require('src.tutorial').mark(self,'attacked')
  local promotion=Progress.record(self,id)
  if promotion then text=text..' / '..promotion end
  self:resolveOutcome()
@@ -334,6 +350,7 @@ function Battle:castArea(group)
  local text=skill.name..' · 대상 '..result.count..' · 명중 '..result.hits..' · 총 피해 '..result.damage
  if skill.push then text=text..' · 밀침 '..result.moved end
  if result.revivals>0 then text=text..' · 부활석 발동 '..result.revivals end
+ require('src.tutorial').mark(self,'attacked')
  -- One skill cast counts once, independently of its target count or misses.
  local promotion=Progress.record(self,self.skillId)
  if promotion then text=text..' / '..promotion end
@@ -368,6 +385,7 @@ function Battle:attack(target)
    result=result..' / '..name..' · 부활석 사용, 체력 전부 회복'
   end
  end
+ require('src.tutorial').mark(self,'attacked')
  -- Uses and rage count executed attacks even on a miss; rejected actions do not count.
  if skill.rage then self.rageStacks=math.min(9,self.rageStacks+1) end
  local promotion=Progress.record(self,self.skillId)
@@ -438,6 +456,7 @@ function Battle:act(tile,pulley)
   if step.flag==2 then break end
  end
  self.remaining=self.remaining-used
+ require('src.tutorial').mark(self,'moved')
  self:resolveOutcome()
  return self.won and '승리했습니다. 적군 깃발에 도달했습니다.' or '이동했습니다.'
 end

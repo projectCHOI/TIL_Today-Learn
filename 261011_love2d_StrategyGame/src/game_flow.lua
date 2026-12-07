@@ -58,8 +58,17 @@ local function button(x,y,w,h,label,action,active)
  return {x=x,y=y,w=w,h=h,label=label,action=action,active=active}
 end
 
+function Flow:restartStage()
+ local b=self.campaign and self.campaign.battle
+ if not b then return end
+ self.campaign:restart(b)
+ self.selectedParty={}
+ for _,u in ipairs(b.units) do if u.health>0 then self.selectedParty[#self.selectedParty+1]=u.character end end
+ self.selectedCharacter=self.selectedParty[1];self.screen='lobby';self.selectionError=nil
+end
 function Flow:finishBattle(b,reason)
  if not self.campaign or not self.campaign.active then return self:finish(b.won,reason) end
+ self.recordScroll=0
  local status,records=self.campaign:complete(b)
  self.stageStatus=status;self.records=records
  self.success=status=='clear' or status=='next';self.reason=reason;self.screen='result'
@@ -201,6 +210,11 @@ local function layout(flow,w,h)
     flow.screen='roster'
    end,flow.character.deployable)
   }
+ elseif flow.screen=='restart' then
+  return '현재 스테이지를 다시 시작할까요?',
+   '모든 적·상자가 새로 생성됩니다. 아군 체력·사망·아이템·승급은 그대로 유지됩니다.',{
+   centered(cy+18,'전투로 돌아가기',function() flow.screen='battle' end),
+   centered(cy+78,'스테이지 재시작 확정',function() flow:restartStage() end)}
  elseif flow.screen=='retreat' then
   return '전투를 포기할까요?','포기하면 이번 전투는 실패로 끝납니다.',{
    centered(cy+18,'전투로 돌아가기',function() flow.screen='battle' end),
@@ -215,9 +229,10 @@ local function layout(flow,w,h)
    centered(cy+35,'편성 확인 후 계속',function() flow.screen='lobby' end)}
  end
  return flow.stageStatus=='clear' and '원정 클리어 · 최종 기록' or (flow.success and '전투 성공' or '원정 종료'),flow.reason,{
-  centered(cy+35,'대기실로 돌아가기',function()
+  centered(cy+35,flow.stageStatus=='clear' and '타이틀로 돌아가기' or '대기실로 돌아가기',function()
    flow.selectedCharacter=nil;flow.selectedParty={}
-   flow.screen='lobby'
+   flow.screen=flow.stageStatus=='clear' and 'title' or 'lobby'
+   flow.stageStatus=nil;flow.records=nil
   end)
  }
 end
@@ -254,13 +269,27 @@ function Flow:draw(fonts)
  if detail then g.printf(detail,0,h/2-96,w,'center') end
  if self.screen=='result' and self.records then
   local Items=require('src.items')
+  g.printf('최종 기록 · 마우스 휠로 스크롤',40,h/2+82,w-80,'left')
+  g.setScissor(30,h/2+104,w-60,h/2-120)
+  local recordY=h/2+105-(self.recordScroll or 0)
   for i,rec in ipairs(self.records) do
    local inventory={}
    for index,item in ipairs(Items) do if (rec.bag[index] or 0)>0 then inventory[#inventory+1]=item.name..'×'..rec.bag[index] end end
    if rec.gem then inventory[#inventory+1]='장착 '..Items[rec.gem].name end
    local status=rec.dead and '사망' or rec.entered and '생존 출전' or '미출전'
-   g.printf(rec.name..' · '..status..' · '..rec.rank..' · '..(#inventory>0 and table.concat(inventory,', ') or '아이템 없음'),40,h/2+105+(i-1)*34,w-80,'left')
+   g.printf(rec.name..' · '..status..' · '..rec.rank,40,recordY,w-80,'left')
+   recordY=recordY+22
+   if #inventory==0 then g.printf('아이템 없음',55,recordY,w-95,'left');recordY=recordY+24
+   else
+    for start=1,#inventory,4 do
+     local line={};for j=start,math.min(start+3,#inventory) do line[#line+1]=inventory[j] end
+     g.printf(table.concat(line,' / '),55,recordY,w-95,'left');recordY=recordY+24
+    end
+   end
+   recordY=recordY+8
   end
+  self.recordHeight=recordY-(h/2+105)+(self.recordScroll or 0)
+  g.setScissor()
  end
  for _,control in ipairs(controls) do
   g.setColor(control.active and accent or {.96,.96,.97})
