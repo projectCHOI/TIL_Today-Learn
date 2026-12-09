@@ -1,11 +1,16 @@
-local ZOOM_END = 0.3
-local LAND_TIME = 0.25
+local ZOOM_END = 0.15
+local FLIGHT_TIME = 2.00
+local LAND_TIME = ZOOM_END + FLIGHT_TIME
 local SHAKE_END = 0.30
-local CAMERA_END = 0.5
+local CAMERA_END = 0.45
 local PARTICLE_LIFE = 0.35
-local ROLL_END = 0.70
+local HIGHLIGHT_TIME = 0.45
+local ROLL_END = LAND_TIME + HIGHLIGHT_TIME
 local PEAK_ZOOM = 1.35
 local PARTICLE_COUNT = 24
+local VIEW_TILT = math.rad(50)
+local VIEW_YAW = math.rad(22)
+local TAU = 2 * math.pi
 
 local pipLayouts = {
     {{0, 0}},
@@ -16,12 +21,30 @@ local pipLayouts = {
     {{-1, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {1, 1}},
 }
 
+-- Each face stores its outward normal and two axes for drawing its pips.
+-- Opposite faces sum to seven.
+local faces = {
+    {n = {0, 0, 1},  u = {1, 0, 0},  v = {0, 1, 0}},
+    {n = {1, 0, 0},  u = {0, 0, -1}, v = {0, 1, 0}},
+    {n = {0, 1, 0},  u = {1, 0, 0},  v = {0, 0, -1}},
+    {n = {0, -1, 0}, u = {1, 0, 0},  v = {0, 0, 1}},
+    {n = {-1, 0, 0}, u = {0, 0, 1},  v = {0, 1, 0}},
+    {n = {0, 0, -1}, u = {-1, 0, 0}, v = {0, 1, 0}},
+}
+
+-- Pitch and yaw that bring each numbered face to the front of the cube.
+local restingAngles = {
+    {0, 0}, {0, -math.pi / 2}, {math.pi / 2, 0},
+    {-math.pi / 2, 0}, {0, math.pi / 2}, {0, math.pi},
+}
+local corners = {{-0.5, -0.5}, {0.5, -0.5}, {0.5, 0.5}, {-0.5, 0.5}}
+
 local face = 1
 local roll
 
 local function layout()
     local width, height = love.graphics.getDimensions()
-    return width / 2, height / 2, math.min(260, math.min(width, height) * 0.33)
+    return width / 2, height / 2, math.min(260, math.min(width, height) * 0.33) * 0.5
 end
 
 local function easeOutCubic(progress)
@@ -50,31 +73,86 @@ local function cameraPose()
 end
 
 local function diePose(size)
-    if not roll or roll.elapsed < ZOOM_END or roll.elapsed >= LAND_TIME then
-        return 0, 0
+    local start = restingAngles[face]
+    if not roll or roll.elapsed < ZOOM_END or roll.landed then
+        return 0, start[1], start[2]
     end
 
-    local flightTime = LAND_TIME - ZOOM_END
-    local time = roll.elapsed - ZOOM_END
-    -- Constant acceleration returns the die to its starting height at landing.
-    local launchVelocity = -4 * (size * 0.34) / flightTime
-    local gravity = -2 * launchVelocity / flightTime
-    local offset = launchVelocity * time + 0.5 * gravity * time^2
-    return offset, 2 * math.pi * easeOutCubic(time / flightTime)
+    local progress = (roll.elapsed - ZOOM_END) / FLIGHT_TIME
+    local finish = restingAngles[roll.result]
+    -- A parabolic flight with eased multi-axis rotation into the final face.
+    local offset = -4 * size * progress * (1 - progress)
+    local spin = 1 - (1 - progress)^2
+    local pitch = start[1] + (finish[1] - start[1] + 3 * TAU) * spin
+    local yaw = start[2] + (finish[2] - start[2] + 2 * TAU) * spin
+    return offset, pitch, yaw
+end
+
+local function projection(pitch, yaw)
+    local cp, sp = math.cos(pitch), math.sin(pitch)
+    local cy, sy = math.cos(yaw), math.sin(yaw)
+    local cv, sv = math.cos(VIEW_YAW), math.sin(VIEW_YAW)
+    local ct, st = math.cos(VIEW_TILT), math.sin(VIEW_TILT)
+    return function(a)
+        local x, y, z = a[1], a[2], a[3]
+        y, z = y * cp - z * sp, y * sp + z * cp
+        x, z = x * cy + z * sy, -x * sy + z * cy
+        x, z = x * cv + z * sv, -x * sv + z * cv
+        return x, y * ct - z * st, y * st + z * ct
+    end
+end
+
+local function visibleFaces(size, pitch, yaw)
+    local project = projection(pitch, yaw)
+    local visible = {}
+    for number, side in ipairs(faces) do
+        local nx, ny, depth = project(side.n)
+        if depth > 1e-7 then
+            local ux, uy = project(side.u)
+            local vx, vy = project(side.v)
+            local projected = {
+                number = number, shade = 0.62 + 0.38 * depth,
+                x = nx * size / 2, y = ny * size / 2,
+                ux = ux * size, uy = uy * size,
+                vx = vx * size, vy = vy * size,
+                polygon = {},
+            }
+            for _, corner in ipairs(corners) do
+                local polygon = projected.polygon
+                polygon[#polygon + 1] = projected.x + projected.ux * corner[1] + projected.vx * corner[2]
+                polygon[#polygon + 1] = projected.y + projected.uy * corner[1] + projected.vy * corner[2]
+            end
+            visible[#visible + 1] = projected
+        end
+    end
+    return visible
+end
+
+local function containsPoint(polygon, x, y)
+    -- Visible faces project to consistently ordered convex quadrilaterals.
+    for index = 1, #polygon, 2 do
+        local nextIndex = (index + 1) % #polygon + 1
+        local ax, ay = polygon[index], polygon[index + 1]
+        local bx, by = polygon[nextIndex], polygon[nextIndex + 1]
+        if (bx - ax) * (y - ay) - (by - ay) * (x - ax) < -1e-7 then
+            return false
+        end
+    end
+    return true
 end
 
 local function dieContains(screenX, screenY)
     local centerX, centerY, size = layout()
     local scale, shakeX, shakeY = cameraPose()
-    local offset, angle = diePose(size)
-
-    -- Undo the camera first, then the die's translation and rotation.
+    local offset, pitch, yaw = diePose(size)
     local x = (screenX - centerX - shakeX) / scale
     local y = (screenY - centerY - shakeY) / scale - offset
-    local cosAngle, sinAngle = math.cos(angle), math.sin(angle)
-    local localX = x * cosAngle + y * sinAngle
-    local localY = -x * sinAngle + y * cosAngle
-    return math.abs(localX) <= size / 2 and math.abs(localY) <= size / 2
+    for _, side in ipairs(visibleFaces(size, pitch, yaw)) do
+        if containsPoint(side.polygon, x, y) then
+            return true
+        end
+    end
+    return false
 end
 
 local function tryRoll(x, y)
@@ -129,43 +207,66 @@ local function drawBurst(size)
     end
 end
 
-local function drawDie(size)
-    local offset, rotation = diePose(size)
+local function pipPolygon(side, x, y, radius)
+    local points = {}
+    for index = 0, 15 do
+        local angle = index * TAU / 16
+        local u, v = x + radius * math.cos(angle), y + radius * math.sin(angle)
+        points[#points + 1] = side.x + side.ux * u + side.vx * v
+        points[#points + 1] = side.y + side.uy * u + side.vy * v
+    end
+    return points
+end
+
+local function drawShadow(size, offset)
+    local height = math.min(1, -offset / size)
+    local spread = 1 + 0.4 * height
+    for ring = 4, 1, -1 do
+        local softness = 1 + ring * 0.12
+        love.graphics.setColor(0.18, 0.12, 0.09, (0.085 - ring * 0.008) * (1 - 0.60 * height))
+        love.graphics.ellipse("fill", 0, size * 0.72,
+            size * 0.54 * softness * spread, size * 0.12 * softness * spread)
+    end
+end
+
+local function drawDie(size, offset, pitch, yaw)
     love.graphics.push("all")
     love.graphics.translate(0, offset)
-    love.graphics.rotate(rotation)
 
-    local half = size / 2
-    love.graphics.setColor(164 / 255, 1, 244 / 255)
-    love.graphics.rectangle("fill", -half, -half, size, size)
-    love.graphics.setColor(0, 0, 0)
-    love.graphics.setLineWidth(math.max(1, size * 0.022))
-    love.graphics.rectangle("line", -half, -half, size, size)
-
-    local highlight = 0
-    local pulse = 1
+    local highlight, pulse = 0, 1
     if roll and roll.landed then
-        local progress = (roll.elapsed - LAND_TIME) / (ROLL_END - LAND_TIME)
+        local progress = (roll.elapsed - LAND_TIME) / HIGHLIGHT_TIME
         highlight = (1 - progress)^2
         pulse = 1 + 0.30 * highlight * math.sin(3 * math.pi * progress)^2
     end
 
-    for _, pip in ipairs(pipLayouts[face]) do
-        local x, y = pip[1] * size * 0.24, pip[2] * size * 0.24
-        local radius = size * 0.073 * pulse
-        if highlight > 0 then
-            for ring = 3, 1, -1 do
-                love.graphics.setColor(1, 1, 1, highlight * (0.30 - ring * 0.055))
-                love.graphics.circle("fill", x, y, radius + size * 0.020 * ring)
+    local visible = visibleFaces(size, pitch, yaw)
+    for _, side in ipairs(visible) do
+        local shade = side.shade
+        love.graphics.setColor(164 / 255 * shade, shade, 244 / 255 * shade)
+        love.graphics.polygon("fill", side.polygon)
+
+        for _, pip in ipairs(pipLayouts[side.number]) do
+            local x, y = pip[1] * 0.24, pip[2] * 0.24
+            local radius = 0.073
+            if side.number == face and highlight > 0 then
+                radius = radius * pulse
+                love.graphics.setColor(1, 1, 1, highlight * 0.30)
+                love.graphics.polygon("fill", pipPolygon(side, x, y, radius + 0.035))
+                love.graphics.setColor(1, 1, 1, highlight)
+                love.graphics.setLineWidth(math.max(1, size * 0.016))
+                love.graphics.polygon("line", pipPolygon(side, x, y, radius + 0.013))
             end
-            love.graphics.setColor(1, 1, 1, highlight)
-            love.graphics.setLineWidth(math.max(1, size * 0.016))
-            love.graphics.circle("line", x, y, radius + size * 0.012)
+            love.graphics.setColor(0, 0, 0)
+            love.graphics.polygon("fill", pipPolygon(side, x, y, radius))
         end
-        love.graphics.setColor(0, 0, 0)
-        love.graphics.circle("fill", x, y, radius)
     end
 
+    love.graphics.setColor(0, 0, 0)
+    love.graphics.setLineWidth(math.max(1, size * 0.022))
+    for _, side in ipairs(visible) do
+        love.graphics.polygon("line", side.polygon)
+    end
     love.graphics.pop()
 end
 
@@ -210,7 +311,9 @@ function love.draw()
     love.graphics.push("all")
     love.graphics.translate(centerX + shakeX, centerY + shakeY)
     love.graphics.scale(scale, scale)
-    drawDie(size)
+    local offset, pitch, yaw = diePose(size)
+    drawShadow(size, offset)
+    drawDie(size, offset, pitch, yaw)
     drawBurst(size)
     love.graphics.pop()
 end
