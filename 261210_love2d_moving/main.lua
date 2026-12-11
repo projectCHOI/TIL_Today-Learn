@@ -39,24 +39,83 @@ local restingAngles = {
 }
 local corners = {{-0.5, -0.5}, {0.5, -0.5}, {0.5, 0.5}, {-0.5, 0.5}}
 
-local face = 1
+local dice = {{face = 1, color = {164 / 255, 1, 244 / 255}}}
+local yellow = {1, 0.87, 0.03}
 local roll
+local buttonLabel
+
+-- Rasterized "주사위 추가" label so Korean renders without a system font.
+local labelPng = [[
+iVBORw0KGgoAAAANSUhEUgAAAO4AAAAzCAYAAACQTjTTAAAJW0lEQVR42u2df7BVRR3AP++JPB7IK30mFuQDBk1BgiEdqYY0rLBG
+RyuzSdOhrMYaVKZIHU3LSTCMMaCMolJzJkBLaCqn8gekSNGUIyqgBciDEX+E8UDCHjx4zz++3zteL2f37Dn3nHv23refmR0e95yz
+Z8/37Hf3u9/97h4IBAKBQCCQP01BBIk5GxgZ8fsrwB88LvcQ4GTDsQ1Ad3i1NeUyYHzE753AHUE82fNroC8irfa83GcYyt0HvMfD
+8k6wlHdCf69HA2KOH+FwTt4cBA7144aiBWgHjgK6gF39XB4BB6W8Dril4DJ+C5jdj97JIOAi4BxgCjCi4ngvsB54HLgfWBmqcVDc
+RqUN2GI49kXg9568i1ma2i3nNQPv1fQ1YCNwrefj60BQ3FQ0Accajg30oHzvBn4LTEpx7VhteO4GvgL0eCj/NEOulphjLTkMudqB
+VzN+9v9a6l5Q3DpmBPAXYHSV+UwH3g58RiupT8wA5meY39/raMj1vzwybQ56U7gl8KsMlLbEBeqXCPjD3iIUd7ZWriRpkyW//yPO
+lyT5NbJj6lLgQxbT7i5gKtABDEbmYT+lPbStZxkZ9MUb6qLHHQ2caDneaqmo/ZEvW1rp0xDH2SpguzZ6/wJWAB8GLreM/z4fRNvY
+PW7WY9xZDud8E3ioAJM0zbE8aQc+aDh2BfBUzPV3AqfruZWcT/HTePVIFzAm5bXzgXMjfn/F94eeCOzHHO1Sni6ocdmGW8pyacK8
+soqcmmTI5xAw1DGPjxryiPKM1lvk1A2W8s7ysLxPGMp6fR71KCtT+RhgOe5TK3cDJ9VQqG2WY0cV2ONiaKFdzat/W95HPTsem5Ag
+FBOX4FecfRPmOPBnfR3jjgAeA0YluOZtwKPaSxetuG0FveyXDb+/E/d5P1PM7n+QCKt65WIkwMRm3fk0jh+FOA/rRnGnAWuBcYbj
+q4CfGY4drwr/hRoItiNG6EXQiXm+9TLHPKYn7InrgTHAAofzFgKneFJm28zAFp+EOxq4J2Yc+5qe1wZsjTn3IdJFDblyk+XeSWN9
+s1wd9IAhr54YU7EFmGd5pqvqdIzboY1On2PaWuMhl4n7DeV7vEb1yMoAZE7xXm1JbALtAT5Wdu04YLfDi3hYHVetGZd9qeWeLxWo
+uB+PkccTiBf+08BZah7eomU2XdNlMLV9V9wz1cTvS5i6VI5FMVB9ElFlu64IxW1F5hK/pL3rLkdB7kWCBCqZDLzomMc+dXbNQKZM
+hlb5LJ0x9xtTkOKiDWFfhsk0v+ur4r4D+LmOyU3l2wQ8E/PcS9Q/UGvOs5Tp1For7gBgR4pKs8HiXQMYhkT9JM23W19wGk5yyP+K
+DBTXlt5nyW8osCYjpZ1nuY9vijsW2elhb8wzvaRDruHAtphzX1efyvgaPoepPm/LuB45B3LckDDjpcj2KHEcAcyNaWEr011VCHaG
+Q/4rClTckvIuq0Jhu4FrYu5RtOIORtYXzwaedHyuPbx15uEUZLWNy7VPAXP0noNzeqbTLfdfUJTiHu3QGvYCv1PhJGU8Mp97wOEe
+46oQ7l8dhHIAOK5AxS1xPvCPBPkeVMfIWIe8i1Lce9Sz2ptQZpu1zJVMQkI/k+R1SPNbnPGzLbfc78SiFBckjMvUwi+OMYtdeZf2
+wCbn1QNV5D0hgWCu9UBxy1vyG4E/a6XfrQ6/nci84DK1JEYkyLMoxf1+Qln1qgk9JKb3XpiiMfhOhs/1Cct9fpNDPUqkuB1aYXYD
+f9TKNJV8oo1agPcj4WzLkQCFPiSgPi0/TSCYbbgtzq6F4uZBUYp7gsMsRCk9jeyi6cpUZBsfl7z3I7EDWTAUWfhhutcZeStu3CKD
+bdrlbyf/SJz9wN80lRiFzNWldUpFBXf0qXd7eEQFm6m9fxo2AN8wHNuUs+ya1PHXgSzpG1n2923YlwHmzXY1503z0t1aiX+iw5ok
+rFTP7RR1MF6IOez2PszRakmZh+xaEsWjpFvoX+IZ4KsRv/cmUVyQqZSi2FrFtT8Ajoz4/RFkm5gfRRy7XsfdaVZ0dKlp69KglMrV
+rM66Zn0XpS1ZBlX824qEiR5tSMP03ChWFKy4pXdRrribgX8iAQpLkanGalitaSYSx/wBZCqzPCpuYUbPciWyRVAUPVqGatiDzDJY
+GRDRcp+A37xI/L5KF+oYJIofI4Eet3L4/HAbsiPFNPLbAnVJjU3nYR68s7Xai2xRhe3K6T471S8zX//frrIerU6/ajlXGyETc4B1
+RQh4CNkGA+SR4jbDHofZG/5CWWN1h+Uec1OMTVwnzpfVWF4/LHiM2yicjexmYZLhOoOFl0s9arTN4o5VM9jkPFvEm4H985GosKgx
+0TXaK3wvhzLWIui8T4c4z2oPV2ua8WcBgO09uH525bPItNZAi4k8nRrusNlIijsK+BPm8MXngdsrHEZzEU95FLciIXQzVRGyYnNG
++byqFkQp7VBl3Qg8h0QRFUUr4u31mYnE7zKCvv/bMa//LYWZrivyYerVVJ7Mm9NHpjQt4rpBxK9GWcNbY06rNZWnIB7Cg0jgR7cq
+2R4kyP4F7Q02Yp7bThPPWktTuRGGXKXNIeLyuTqljDKNVa43gR+j5u8h4sMxTUx1uP4A8Mk8BB7D0qC4hSjuWdqAxuVxcxUyynTr
+mn0k3461Mp1jud/xGeRfbt78Epm/a44Zy9haxZVIFFLceOjB4J9peI5DVio9wuHz/JUsAL5dVEHrfUP0K9XENLED+IiaoDYWIYsq
+ouhW58S+UK8bliOBr6vf4/IYvehBvtk0s8gC17vidmKeDN+pStvpmNcc4LsRjqirkVC8gDtZWG4TYxxLWVpuk5GY6rj9x15GQnAX
+FS3gRvgEyX3ALyp+e1rHrs8lzOsmZL6utJbyXrJfURLwj9VIaKiNtUgwxxofCtwo3w66SpW0Rx0Gp5F+OmIVssPgbZbePNB43Eh0
+jPE+ZAuaM5GoPS9olHnc15Gv1DVnZNa+hvsyv0BjcBDZFvbJMpN5GbJabYdvhW2kr/WtD2PRQJU8j8RUr9ex7Od8VNpG6nEDgaxY
+oj2t1xvKh+/jBgKH4/1XIILiBgJ1SFDcQCAobiAQCIobCAQiCV5lv1mF7LpQyeYgmqC4gWSU1tJWksceVYvJLuSy19AIQLYbBQTc
+2IUsHaxkp8vFTUF+AU9pwrxVzIHQ2AQCgUAgEMifNwA7juo3XAcS1QAAAABJRU5ErkJggg==
+]]
 
 local function layout()
     local width, height = love.graphics.getDimensions()
-    return width / 2, height / 2, math.min(260, math.min(width, height) * 0.33) * 0.5
+    local boardHeight = math.max(1, height - 76)
+    local columns = math.min(#dice, math.ceil(math.sqrt(#dice * width / boardHeight)))
+    local rows = math.ceil(#dice / columns)
+    local cellWidth, cellHeight = width / columns, boardHeight / rows
+    local originalSize = math.min(260, math.min(width, height) * 0.33) * 0.5
+    return {
+        columns = columns, cellWidth = cellWidth, cellHeight = cellHeight,
+        size = math.min(originalSize, cellWidth * 0.49, cellHeight * 0.44),
+        buttonX = (width - math.min(170, width)) / 2,
+        buttonY = height - 61,
+        buttonWidth = math.min(170, width),
+        buttonHeight = 46,
+    }
+end
+
+local function dieCenter(board, index)
+    local row = math.floor((index - 1) / board.columns)
+    local column = (index - 1) % board.columns
+    local rowCount = math.min(board.columns, #dice - row * board.columns)
+    local x = (board.columns - rowCount) * board.cellWidth / 2 + (column + 0.5) * board.cellWidth
+    return x, (row + 0.5) * board.cellHeight
 end
 
 local function easeOutCubic(progress)
     return 1 - (1 - progress)^3
 end
 
-local function cameraPose()
-    if not roll then
+local function cameraPose(animation)
+    if not animation then
         return 1, 0, 0
     end
 
-    local elapsed = roll.elapsed
+    local elapsed = animation.elapsed
     if elapsed < ZOOM_END then
         return 1 + (PEAK_ZOOM - 1) * easeOutCubic(elapsed / ZOOM_END), 0, 0
     end
@@ -72,14 +131,14 @@ local function cameraPose()
     return scale, amplitude * math.cos(phase), amplitude * math.sin(phase)
 end
 
-local function diePose(size)
-    local start = restingAngles[face]
-    if not roll or roll.elapsed < ZOOM_END or roll.landed then
+local function diePose(size, die, animation)
+    local start = restingAngles[die.face]
+    if not animation or animation.elapsed < ZOOM_END or animation.landed then
         return 0, start[1], start[2]
     end
 
-    local progress = (roll.elapsed - ZOOM_END) / FLIGHT_TIME
-    local finish = restingAngles[roll.result]
+    local progress = (animation.elapsed - ZOOM_END) / FLIGHT_TIME
+    local finish = restingAngles[animation.result]
     -- A parabolic flight with eased multi-axis rotation into the final face.
     local offset = -4 * size * progress * (1 - progress)
     local spin = 1 - (1 - progress)^2
@@ -141,13 +200,13 @@ local function containsPoint(polygon, x, y)
     return true
 end
 
-local function dieContains(screenX, screenY)
-    local centerX, centerY, size = layout()
-    local scale, shakeX, shakeY = cameraPose()
-    local offset, pitch, yaw = diePose(size)
+local function dieContains(board, index, screenX, screenY, animation)
+    local centerX, centerY = dieCenter(board, index)
+    local scale, shakeX, shakeY = cameraPose(animation)
+    local offset, pitch, yaw = diePose(board.size, dice[index], animation)
     local x = (screenX - centerX - shakeX) / scale
     local y = (screenY - centerY - shakeY) / scale - offset
-    for _, side in ipairs(visibleFaces(size, pitch, yaw)) do
+    for _, side in ipairs(visibleFaces(board.size, pitch, yaw)) do
         if containsPoint(side.polygon, x, y) then
             return true
         end
@@ -155,17 +214,23 @@ local function dieContains(screenX, screenY)
     return false
 end
 
-local function tryRoll(x, y)
-    -- Keep one roll active, including its landing highlight.
-    if roll or not dieContains(x, y) then
+local function handlePress(x, y)
+    local board = layout()
+    if x >= board.buttonX and x <= board.buttonX + board.buttonWidth
+        and y >= board.buttonY and y <= board.buttonY + board.buttonHeight then
+        dice[#dice + 1] = {face = 1, color = yellow}
+        return
+    end
+    if roll then
         return
     end
 
-    roll = {
-        elapsed = 0,
-        result = love.math.random(1, 6),
-        landed = false,
-    }
+    for index = #dice, 1, -1 do
+        if dieContains(board, index, x, y) then
+            roll = {index = index, elapsed = 0, result = love.math.random(1, 6), landed = false}
+            return
+        end
+    end
 end
 
 local function makeBurst()
@@ -182,12 +247,12 @@ local function makeBurst()
     return particles
 end
 
-local function drawBurst(size)
-    if not roll or not roll.particles then
+local function drawBurst(size, animation)
+    if not animation or not animation.particles then
         return
     end
 
-    local time = roll.elapsed - ZOOM_END
+    local time = animation.elapsed - ZOOM_END
     local progress = time / PARTICLE_LIFE
     if progress >= 1 then
         return
@@ -195,7 +260,7 @@ local function drawBurst(size)
 
     -- Velocity decreases linearly to zero over the particle lifetime.
     local distanceFactor = time * (1 - progress / 2)
-    for index, particle in ipairs(roll.particles) do
+    for index, particle in ipairs(animation.particles) do
         if index % 2 == 0 then
             love.graphics.setColor(0.14, 0.65, 0.60, 1 - progress)
         else
@@ -229,13 +294,13 @@ local function drawShadow(size, offset)
     end
 end
 
-local function drawDie(size, offset, pitch, yaw)
+local function drawDie(size, offset, pitch, yaw, die, animation)
     love.graphics.push("all")
     love.graphics.translate(0, offset)
 
     local highlight, pulse = 0, 1
-    if roll and roll.landed then
-        local progress = (roll.elapsed - LAND_TIME) / HIGHLIGHT_TIME
+    if animation and animation.landed then
+        local progress = (animation.elapsed - LAND_TIME) / HIGHLIGHT_TIME
         highlight = (1 - progress)^2
         pulse = 1 + 0.30 * highlight * math.sin(3 * math.pi * progress)^2
     end
@@ -243,13 +308,13 @@ local function drawDie(size, offset, pitch, yaw)
     local visible = visibleFaces(size, pitch, yaw)
     for _, side in ipairs(visible) do
         local shade = side.shade
-        love.graphics.setColor(164 / 255 * shade, shade, 244 / 255 * shade)
+        love.graphics.setColor(die.color[1] * shade, die.color[2] * shade, die.color[3] * shade)
         love.graphics.polygon("fill", side.polygon)
 
         for _, pip in ipairs(pipLayouts[side.number]) do
             local x, y = pip[1] * 0.24, pip[2] * 0.24
             local radius = 0.073
-            if side.number == face and highlight > 0 then
+            if side.number == die.face and highlight > 0 then
                 radius = radius * pulse
                 love.graphics.setColor(1, 1, 1, highlight * 0.30)
                 love.graphics.polygon("fill", pipPolygon(side, x, y, radius + 0.035))
@@ -272,17 +337,19 @@ end
 
 function love.load()
     love.window.setTitle("Dice Game")
-    love.graphics.setBackgroundColor(252 / 255, 229 / 255, 205 / 255)
+    love.graphics.setBackgroundColor(1, 1, 1)
+    local bytes = love.data.decode("string", "base64", (labelPng:gsub("%s", "")))
+    buttonLabel = love.graphics.newImage(love.filesystem.newFileData(bytes, "label.png"))
 end
 
 function love.mousepressed(x, y, button, isTouch)
     if button == 1 and not isTouch then
-        tryRoll(x, y)
+        handlePress(x, y)
     end
 end
 
 function love.touchpressed(_, x, y)
-    tryRoll(x, y)
+    handlePress(x, y)
 end
 
 function love.update(dt)
@@ -295,7 +362,7 @@ function love.update(dt)
         roll.particles = makeBurst()
     end
     if roll.elapsed >= LAND_TIME and not roll.landed then
-        face = roll.result
+        dice[roll.index].face = roll.result
         roll.landed = true
     end
     if roll.elapsed >= ROLL_END then
@@ -303,17 +370,37 @@ function love.update(dt)
     end
 end
 
-function love.draw()
-    local centerX, centerY, size = layout()
-    local scale, shakeX, shakeY = cameraPose()
-
-    -- Camera and die use separate stacks. Screen-space HUD can be drawn after pop.
+local function drawDieAt(board, index, animation)
+    local die = dice[index]
+    local centerX, centerY = dieCenter(board, index)
+    local scale, shakeX, shakeY = cameraPose(animation)
+    local size = board.size
     love.graphics.push("all")
     love.graphics.translate(centerX + shakeX, centerY + shakeY)
     love.graphics.scale(scale, scale)
-    local offset, pitch, yaw = diePose(size)
+    local offset, pitch, yaw = diePose(size, die, animation)
     drawShadow(size, offset)
-    drawDie(size, offset, pitch, yaw)
-    drawBurst(size)
+    drawDie(size, offset, pitch, yaw, die, animation)
+    drawBurst(size, animation)
     love.graphics.pop()
+end
+
+function love.draw()
+    local board = layout()
+    for index = 1, #dice do
+        if not roll or index ~= roll.index then
+            drawDieAt(board, index)
+        end
+    end
+    if roll then
+        drawDieAt(board, roll.index, roll)
+    end
+
+    love.graphics.setColor(1, 0.87, 0.03)
+    love.graphics.rectangle("fill", board.buttonX, board.buttonY, board.buttonWidth, board.buttonHeight, 10, 10)
+    love.graphics.setColor(1, 1, 1)
+    local scale = math.min(0.42, (board.buttonWidth - 8) / buttonLabel:getWidth())
+    local labelX = board.buttonX + (board.buttonWidth - buttonLabel:getWidth() * scale) / 2
+    local labelY = board.buttonY + (board.buttonHeight - buttonLabel:getHeight() * scale) / 2
+    love.graphics.draw(buttonLabel, labelX, labelY, 0, scale, scale)
 end
