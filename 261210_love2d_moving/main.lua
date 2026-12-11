@@ -39,7 +39,7 @@ local restingAngles = {
 }
 local corners = {{-0.5, -0.5}, {0.5, -0.5}, {0.5, 0.5}, {-0.5, 0.5}}
 
-local dice = {{face = 1, color = {164 / 255, 1, 244 / 255}}}
+local dice = {}
 local yellow = {1, 0.87, 0.03}
 local roll
 local buttonLabel
@@ -83,18 +83,26 @@ oj2t1xvKh+/jBgKH4/1XIILiBgJ1SFDcQCAobiAQCIobCAQiCV5lv1mF7LpQyeYgmqC4gWSU1tJWksce
 
 local function layout()
     local width, height = love.graphics.getDimensions()
-    local boardHeight = math.max(1, height - 76)
-    local columns = math.min(#dice, math.ceil(math.sqrt(#dice * width / boardHeight)))
-    local rows = math.ceil(#dice / columns)
+    local safeX, safeY = 0, 0
+    if love.window.getSafeArea then
+        safeX, safeY, width, height = love.window.getSafeArea()
+    end
+
+    local buttonWidth = math.min(170, math.max(1, width - 24))
+    local buttonHeight = 48
+    local buttonY = safeY + 12
+    local boardY = buttonY + buttonHeight + 12
+    local boardHeight = math.max(1, safeY + height - boardY - 12)
+    local columns = math.max(1, math.min(#dice, math.ceil(math.sqrt(#dice * width / boardHeight))))
+    local rows = math.max(1, math.ceil(#dice / columns))
     local cellWidth, cellHeight = width / columns, boardHeight / rows
     local originalSize = math.min(260, math.min(width, height) * 0.33) * 0.5
     return {
         columns = columns, cellWidth = cellWidth, cellHeight = cellHeight,
         size = math.min(originalSize, cellWidth * 0.49, cellHeight * 0.44),
-        buttonX = (width - math.min(170, width)) / 2,
-        buttonY = height - 61,
-        buttonWidth = math.min(170, width),
-        buttonHeight = 46,
+        boardX = safeX, boardY = boardY,
+        buttonX = safeX + (width - buttonWidth) / 2,
+        buttonY = buttonY, buttonWidth = buttonWidth, buttonHeight = buttonHeight,
     }
 end
 
@@ -103,7 +111,7 @@ local function dieCenter(board, index)
     local column = (index - 1) % board.columns
     local rowCount = math.min(board.columns, #dice - row * board.columns)
     local x = (board.columns - rowCount) * board.cellWidth / 2 + (column + 0.5) * board.cellWidth
-    return x, (row + 0.5) * board.cellHeight
+    return board.boardX + x, board.boardY + (row + 0.5) * board.cellHeight
 end
 
 local function easeOutCubic(progress)
